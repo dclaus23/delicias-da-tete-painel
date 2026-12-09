@@ -231,6 +231,12 @@ async function render() {
     <div id="calendarioEsc"><div class="cc" style="padding:40px"><div class="spinner"></div></div></div>
   </div>` : ''}
 
+  ${_contexto !== 'AVULSOS' ? `
+  <div class="sec">
+    <div class="sec-title">Refeições do período (Escola)</div>
+    <div id="refeicoesEsc"><div class="cc" style="padding:40px"><div class="spinner"></div></div></div>
+  </div>` : ''}
+
   ${todosOsPeriodos ? `
   <div class="sec">
     <div class="sec-title">Lançamentos</div>
@@ -465,6 +471,7 @@ async function renderEscolaSemanaECalendario() {
   }
   if (!document.getElementById('alunosSemana')) return; // página re-renderizou no meio
   renderAlunosSemana();
+  renderRefeicoes();
   const mesesComEntrega = [...new Set(_entregasEsc.map((l) => l.mes))].sort();
   _calMes = _mesSelecionado || new Date().toLocaleDateString('sv-SE').slice(0, 7);
   if (!_mesSelecionado && !mesesComEntrega.length) _calMes = new Date().toLocaleDateString('sv-SE').slice(0, 7);
@@ -541,6 +548,78 @@ function renderAlunosSemana() {
       scales: { y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: '#EFE6D8' } }, x: { ticks: { font: { size: 10 } }, grid: { display: false } } },
     },
   });
+}
+
+// ─── Refeições do período (Lote 54, 2026-12-08) ────────────────────────────
+// Pedido do David: quantidade por tipo de refeição, pela OBS da linha:
+//   OBS = "Marmita para os professores"  -> Almoço · Adulto (marmitas)
+//   qualquer outra linha                 -> Almoço · Criança (marmitas)
+//   lanches (de qualquer linha)          -> Lanche · Criança
+// OBS diferente dessas (marmita não entregue, pedido extra da escola,
+// mudança de quantidade...) continua contando como criança, mas aparece
+// listada em "Ocorrências" pra conferência. A classificação é feita aqui pelo
+// texto da OBS, e não pelo tipo_lancamento do banco — o vigia marca como
+// PROFESSORES qualquer OBS que contenha "professor" (ex.: "Não teve entrega.
+// Dia do Professor"), o que não é refeição de adulto.
+const OBS_ADULTO = /marmita\s+para\s+os\s+professores/i;
+
+function contarRefeicoes(linhas) {
+  const r = { adulto: 0, adultoValor: 0, crianca: 0, criancaValor: 0, lanche: 0, lancheValor: 0 };
+  for (const l of linhas) {
+    const adulto = l.obs && OBS_ADULTO.test(l.obs);
+    if (adulto) { r.adulto += l.marmitas; r.adultoValor += l.marmitas * l.unitMarmita; }
+    else { r.crianca += l.marmitas; r.criancaValor += l.marmitas * l.unitMarmita; }
+    r.lanche += l.lanches; r.lancheValor += l.lanches * l.unitLanche;
+  }
+  r.total = r.adulto + r.crianca + r.lanche;
+  r.totalValor = r.adultoValor + r.criancaValor + r.lancheValor;
+  return r;
+}
+
+function renderRefeicoes() {
+  const alvo = document.getElementById('refeicoesEsc');
+  if (!alvo) return;
+  const doArquivo = _arquivo && _entregasEsc.some((l) => l.arquivo === _arquivo);
+  const linhas = _entregasEsc.filter((l) => (doArquivo ? l.arquivo === _arquivo : (!_mesSelecionado || l.mes === _mesSelecionado)));
+  if (!linhas.length) {
+    alvo.innerHTML = `<div class="cc"><p class="rk-vazio">Sem entregas da escola ${_mesSelecionado ? `em ${nomeMesAno(_mesSelecionado)}` : ''}.</p></div>`;
+    return;
+  }
+  const atual = contarRefeicoes(linhas);
+  const mesAnt = _mesSelecionado && !doArquivo ? mesAnterior(_mesSelecionado) : null;
+  const linhasAnt = mesAnt ? _entregasEsc.filter((l) => l.mes === mesAnt) : [];
+  const ant = linhasAnt.length ? contarRefeicoes(linhasAnt) : null;
+  const comp = (k) => (ant ? { variacao: variacaoMoM(atual[k], ant[k]) } : null);
+  const un = (n, s, p) => `${n.toLocaleString('pt-BR')} <span class="al-un">${n === 1 ? s : p}</span>`;
+  const subAnt = (k, s, p) => (ant ? ` · ${nomeMesCurto(mesAnt)}: ${ant[k].toLocaleString('pt-BR')} ${ant[k] === 1 ? s : p}` : '');
+
+  const cards = [
+    kpiHTML({ label: 'Almoço · Adulto', valor: un(atual.adulto, 'marmita', 'marmitas'), acc: 'var(--vinho)', comp: comp('adulto'),
+      sub: `professores · ${fmt(atual.adultoValor)}${subAnt('adulto', 'marmita', 'marmitas')}` }),
+    kpiHTML({ label: 'Almoço · Criança', valor: un(atual.crianca, 'marmita', 'marmitas'), acc: 'var(--petroleo)', comp: comp('crianca'),
+      sub: `alunos · ${fmt(atual.criancaValor)}${subAnt('crianca', 'marmita', 'marmitas')}` }),
+    kpiHTML({ label: 'Lanche · Criança', valor: un(atual.lanche, 'lanche', 'lanches'), acc: 'var(--dourado)', comp: comp('lanche'),
+      sub: `alunos · ${fmt(atual.lancheValor)}${subAnt('lanche', 'lanche', 'lanches')}` }),
+    kpiHTML({ label: 'Total de refeições', valor: un(atual.total, 'refeição', 'refeições'), acc: 'var(--cafe)', comp: comp('total'),
+      sub: `${fmt(atual.totalValor)}${subAnt('total', 'refeição', 'refeições')}` }),
+  ].join('');
+
+  // Ocorrências: linhas com OBS que não é a dos professores.
+  const ocorr = linhas
+    .filter((l) => l.obs && !OBS_ADULTO.test(l.obs))
+    .sort((a, b) => a.data.localeCompare(b.data));
+  const ocorrHTML = ocorr.length ? `
+    <div class="cc ref-ocorr">
+      <h3>Ocorrências no período <span class="h3-sub">(OBS diferente de "Marmita para os professores" — contadas como criança)</span></h3>
+      <ul>${ocorr.map((l) => `
+        <li><b>${fmtData(l.data).slice(0, 5)}</b><span>${l.obs}</span><em>${l.marmitas} marmita${l.marmitas === 1 ? '' : 's'}${l.lanches ? ` · ${l.lanches} lanche${l.lanches === 1 ? '' : 's'}` : ''}</em></li>`).join('')}
+      </ul>
+    </div>` : '';
+
+  alvo.innerHTML = `
+    <p class="al-nota">${doArquivo ? `Arquivo <b>${_arquivo}</b>` : (_mesSelecionado ? `<b>${nomeMesAno(_mesSelecionado)}</b>` : '<b>Todos os períodos</b>')} — classificação pela OBS: "Marmita para os professores" = adulto; o resto = criança.</p>
+    <div class="kg ref-grid">${cards}</div>
+    ${ocorrHTML}`;
 }
 
 function renderCalendario() {

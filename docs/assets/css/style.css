@@ -381,3 +381,12 @@ tr.row-pend td { background: #FFF8F6; }
 .al-mud li.al-up span { color: var(--sucesso); font-weight: 700; }
 .al-mud li.al-down span { color: var(--alerta); font-weight: 700; }
 .al-mud li em { color: var(--t2); font-size: 11px; }
+
+/* Refeições do período — adulto/criança/lanche (Lote 54) */
+.ref-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.ref-ocorr { margin-top: 14px; }
+.ref-ocorr ul { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.ref-ocorr li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: #FBF0D9; }
+.ref-ocorr li b { min-width: 44px; }
+.ref-ocorr li span { flex: 1; min-width: 160px; }
+.ref-ocorr li em { color: var(--t2); font-size: 11px; font-style: normal; font-weight: 700; }
