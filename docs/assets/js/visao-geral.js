@@ -814,6 +814,9 @@ const COLS_DET_NUM = new Set(['qtdMarmitas', 'qtdLanches', ...COLS_DET_MOEDA]);
 function totaisDetalhamento() {
   const t = {};
   for (const c of COLS_DET_MOEDA) t[c] = _detalhamentoAtual.reduce((s, r) => s + num(r[c]), 0);
+  // Lote 57: quantidades também somam na linha de Totais (pedido do David).
+  t.qtdMarmitas = _detalhamentoAtual.reduce((s, r) => s + num(r.qtdMarmitas), 0);
+  t.qtdLanches = _detalhamentoAtual.reduce((s, r) => s + num(r.qtdLanches), 0);
   return t;
 }
 
@@ -843,16 +846,17 @@ function renderTabelaDetalhamento() {
   // Linha de Totais (Lote 30/31) — igual ao "Totais" do relatório do Qlik
   // Sense da Tereza: primeira linha da tabela, soma de TODO o período (não
   // só das linhas visíveis após ordenar). Réplica fiel do relatório
-  // original: Qtd. Marmitas/Qtd. Lanches, OBS e Data pagamento ficam em
-  // branco na linha de Totais (é assim que sai no Qlik), só as colunas de
-  // valor somam.
+  // original nas colunas de valor; OBS e Data pagamento ficam em branco.
+  // Desde o Lote 57, Qtd. Marmitas e Qtd. Lanches também somam (no Qlik
+  // ficavam em branco).
   const tbody = document.getElementById('tbDet');
   if (tbody && _detalhamentoAtual.length) {
     const t = totaisDetalhamento();
     const totalRow = document.createElement('tr');
     totalRow.className = 'row-total';
     totalRow.innerHTML =
-      `<td class="bold">Totais</td><td></td><td></td><td></td>` +
+      `<td class="bold">Totais</td><td></td>` +
+      `<td class="tc bold">${t.qtdMarmitas.toLocaleString('pt-BR')}</td><td class="tc bold">${t.qtdLanches.toLocaleString('pt-BR')}</td>` +
       COLS_DET_MOEDA.map((c) => `<td class="tr bold">${fmt(t[c])}</td>`).join('') +
       `<td></td><td></td>`;
     tbody.insertBefore(totalRow, tbody.firstChild);
