@@ -45,7 +45,8 @@ export async function boot() {
     el.innerHTML = `<div class="center-state"><div class="ico">📂</div><h2>Nenhum pedido avulso sincronizado ainda</h2></div>`;
     return;
   }
-  _mes = _meses[_meses.length - 1]; // abre no mês mais recente
+  // Abre sempre no ÚLTIMO mês carregado na base de avulsos (Lotes 46 e 55).
+  _mes = _meses[_meses.length - 1];
   _carregado = true;
   buildFiltros();
   render();

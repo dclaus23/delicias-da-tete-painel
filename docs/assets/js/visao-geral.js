@@ -61,6 +61,13 @@ export async function boot() {
     return;
   }
 
+  // Lote 55 (2026-12-08, pedido do David): abre sempre no ÚLTIMO mês
+  // carregado na base (o mês mais recente com pedidos ou gastos), em vez de
+  // "Todos os períodos" (padrão desde o Lote 26). "Todos os períodos"
+  // continua disponível no seletor.
+  const mesesComDado = _resultados.map((r) => r.mes).sort();
+  _mesSelecionado = mesesComDado[mesesComDado.length - 1] || '';
+
   buildPeriodoSelect();
   buildContextoSelect();
   await render();
