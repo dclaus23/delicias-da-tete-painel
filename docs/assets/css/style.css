@@ -390,3 +390,15 @@ tr.row-pend td { background: #FFF8F6; }
 .ref-ocorr li b { min-width: 44px; }
 .ref-ocorr li span { flex: 1; min-width: 160px; }
 .ref-ocorr li em { color: var(--t2); font-size: 11px; font-style: normal; font-weight: 700; }
+
+/* Calendário — dias úteis sem entrega (Lote 56) */
+.cal-semprev { background: repeating-linear-gradient(135deg, #FFFFFF, #FFFFFF 6px, #F4EFE6 6px, #F4EFE6 12px); border-style: dashed; }
+.cal-semprev .cal-num { color: var(--t3); }
+.cal-recesso { background: #EFEAF3; border-color: #D6CBE0; }
+.cal-falta { background: #FFF6E5; border-color: #F0D9A8; }
+.cal-tag-rec { color: #6B4E8A; }
+.cal-tag-falta { color: #8A5A0B; }
+.lg-rec { background: #EFEAF3; border-color: #D6CBE0 !important; }
+.lg-falta { background: #FFF6E5; border-color: #F0D9A8 !important; }
+.lg-semprev { background: repeating-linear-gradient(135deg, #FFFFFF, #FFFFFF 2px, #F4EFE6 2px, #F4EFE6 4px); border-style: dashed !important; }
+.cal-aviso-info { background: #EAF3F5; border-left-color: var(--petroleo); }

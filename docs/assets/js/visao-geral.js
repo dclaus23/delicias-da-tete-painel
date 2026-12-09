@@ -480,8 +480,10 @@ async function renderEscolaSemanaECalendario() {
   renderAlunosSemana();
   renderRefeicoes();
   const mesesComEntrega = [...new Set(_entregasEsc.map((l) => l.mes))].sort();
-  _calMes = _mesSelecionado || new Date().toLocaleDateString('sv-SE').slice(0, 7);
-  if (!_mesSelecionado && !mesesComEntrega.length) _calMes = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+  // Lote 56: o calendário abre SEMPRE no mês de hoje (não no mês do filtro
+  // Período) — é onde fica a pergunta "tem entrega essa semana?".
+  void mesesComEntrega;
+  _calMes = new Date().toLocaleDateString('sv-SE').slice(0, 7);
   _calDiaSel = null;
   renderCalendario();
 }
@@ -578,8 +580,10 @@ function contarRefeicoes(linhas) {
     else { r.crianca += l.marmitas; r.criancaValor += l.marmitas * l.unitMarmita; }
     r.lanche += l.lanches; r.lancheValor += l.lanches * l.unitLanche;
   }
-  r.total = r.adulto + r.crianca + r.lanche;
-  r.totalValor = r.adultoValor + r.criancaValor + r.lancheValor;
+  r.criancas = r.crianca + r.lanche;            // marmitas + lanches das crianças (Lote 56)
+  r.criancasValor = r.criancaValor + r.lancheValor;
+  r.total = r.adulto + r.criancas;
+  r.totalValor = r.adultoValor + r.criancasValor;
   return r;
 }
 
@@ -601,14 +605,18 @@ function renderRefeicoes() {
   const subAnt = (k, s, p) => (ant ? ` · ${nomeMesCurto(mesAnt)}: ${ant[k].toLocaleString('pt-BR')} ${ant[k] === 1 ? s : p}` : '');
 
   const cards = [
-    kpiHTML({ label: 'Almoço · Adulto', valor: un(atual.adulto, 'marmita', 'marmitas'), acc: 'var(--vinho)', comp: comp('adulto'),
+    // Ordem pedida pelo David (Lote 56): Adultos · Marmitas crianças ·
+    // Lanches crianças · Total crianças (marmitas + lanches) · Total geral.
+    kpiHTML({ label: 'Adultos · Almoço', valor: un(atual.adulto, 'marmita', 'marmitas'), acc: 'var(--vinho)', comp: comp('adulto'),
       sub: `professores · ${fmt(atual.adultoValor)}${subAnt('adulto', 'marmita', 'marmitas')}` }),
-    kpiHTML({ label: 'Almoço · Criança', valor: un(atual.crianca, 'marmita', 'marmitas'), acc: 'var(--petroleo)', comp: comp('crianca'),
+    kpiHTML({ label: 'Crianças · Marmitas', valor: un(atual.crianca, 'marmita', 'marmitas'), acc: 'var(--petroleo)', comp: comp('crianca'),
       sub: `alunos · ${fmt(atual.criancaValor)}${subAnt('crianca', 'marmita', 'marmitas')}` }),
-    kpiHTML({ label: 'Lanche · Criança', valor: un(atual.lanche, 'lanche', 'lanches'), acc: 'var(--dourado)', comp: comp('lanche'),
+    kpiHTML({ label: 'Crianças · Lanches', valor: un(atual.lanche, 'lanche', 'lanches'), acc: 'var(--dourado)', comp: comp('lanche'),
       sub: `alunos · ${fmt(atual.lancheValor)}${subAnt('lanche', 'lanche', 'lanches')}` }),
-    kpiHTML({ label: 'Total de refeições', valor: un(atual.total, 'refeição', 'refeições'), acc: 'var(--cafe)', comp: comp('total'),
-      sub: `${fmt(atual.totalValor)}${subAnt('total', 'refeição', 'refeições')}` }),
+    kpiHTML({ label: 'Crianças · Total', valor: un(atual.criancas, 'item', 'itens'), acc: 'var(--sucesso)', comp: comp('criancas'),
+      sub: `marmitas + lanches · ${fmt(atual.criancasValor)}${subAnt('criancas', 'item', 'itens')}` }),
+    kpiHTML({ label: 'Total geral', valor: un(atual.total, 'refeição', 'refeições'), acc: 'var(--cafe)', comp: comp('total'),
+      sub: `adultos + crianças · ${fmt(atual.totalValor)}${subAnt('total', 'refeição', 'refeições')}` }),
   ].join('');
 
   // Ocorrências: linhas com OBS que não é a dos professores.
@@ -629,6 +637,32 @@ function renderRefeicoes() {
     ${ocorrHTML}`;
 }
 
+// Lote 56: classifica um dia útil SEM entrega (e sem feriado) olhando as
+// datas de entrega de todo o histórico da escola:
+//   'semprev' — depois da última entrega lançada (aguardando o arquivo do
+//               próximo período — ex.: férias de dezembro até a volta)
+//   'recesso' — entre duas entregas com mais de 10 dias de intervalo
+//               (férias de julho, recesso de fim de ano já fechado...)
+//   'falta'   — dentro de um período de aula normal (ex.: dia do professor)
+//   'antes'   — antes da primeira entrega da base
+function situacaoDias() {
+  const datas = [...new Set(_entregasEsc.filter((l) => l.marmitas + l.lanches > 0).map((l) => l.data))].sort();
+  const ultima = datas[datas.length - 1] || null;
+  const primeira = datas[0] || null;
+  const dias = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 86400000);
+  const fn = (data) => {
+    if (!ultima || data < primeira) return 'antes';
+    if (data > ultima) return 'semprev';
+    // busca binária: última entrega antes e primeira depois
+    let lo = 0, hi = datas.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (datas[mid] <= data) lo = mid; else hi = mid - 1; }
+    const antes = datas[lo], depois = datas[lo + 1];
+    return depois && dias(antes, depois) > 10 ? 'recesso' : 'falta';
+  };
+  fn.ultimaEntrega = ultima;
+  return fn;
+}
+
 function renderCalendario() {
   const alvo = document.getElementById('calendarioEsc');
   if (!alvo) return;
@@ -639,11 +673,17 @@ function renderCalendario() {
   const porDia = new Map();
   for (const l of _entregasEsc) {
     if (!l.data.startsWith(_calMes)) continue;
-    if (!porDia.has(l.data)) porDia.set(l.data, { alunos: 0, prof: 0, lanches: 0, valor: 0, arquivos: new Set() });
+    if (!porDia.has(l.data)) porDia.set(l.data, { alunos: 0, prof: 0, lanches: 0, valor: 0, arquivos: new Set(), obs: new Set() });
     const d = porDia.get(l.data);
     if (l.professores) d.prof += l.marmitas; else d.alunos += l.marmitas;
     d.lanches += l.lanches; d.valor += l.valor; d.arquivos.add(l.arquivo);
+    if (l.obs && !OBS_ADULTO.test(l.obs)) d.obs.add(l.obs);
   }
+  // Linha lançada com quantidade zero (ex.: "Não teve entrega. Dia do
+  // Professor") não conta como entrega — vira dia "sem entrega" com a OBS.
+  for (const [k, v] of porDia) if (!(v.alunos + v.prof + v.lanches)) v.vazio = true;
+  const temEntrega = (data) => { const e = porDia.get(data); return e && !e.vazio; };
+  const sit = situacaoDias();
 
   const primeiro = new Date(ano, mes - 1, 1);
   const diasNoMes = new Date(ano, mes, 0).getDate();
@@ -654,8 +694,10 @@ function renderCalendario() {
     const data = `${_calMes}-${String(dia).padStart(2, '0')}`;
     const dow = new Date(ano, mes - 1, dia).getDay();
     const fer = feriadoEm(data);
-    const ent = porDia.get(data);
+    const ent = temEntrega(data) ? porDia.get(data) : null;
     const fds = dow === 0 || dow === 6;
+    // Dia útil sem entrega e sem feriado: por que não teve? (Lote 56)
+    const motivo = !ent && !fer && !fds ? sit(data) : null;
     if (fer && !fds) feriadosUteis++;
     if (ent) diasEntrega++;
     const cls = ['cal-cel'];
@@ -666,18 +708,29 @@ function renderCalendario() {
     if (data === hojeIso) cls.push('cal-hoje');
     if (data > hojeIso && ent) cls.push('cal-previsto');
     if (data === _calDiaSel) cls.push('cal-sel');
+    if (motivo) cls.push(`cal-${motivo}`);
+    const obsDia = porDia.get(data)?.obs?.size ? [...porDia.get(data).obs].join(' · ') : '';
     const conteudo = fer
       ? `<span class="cal-tag cal-tag-fer" title="${fer.nome}">${fer.nome}</span>${ent ? '<span class="cal-tag cal-tag-alerta">⚠ entrega lançada</span>' : (fds ? '' : '<span class="cal-sem">sem entrega</span>')}`
-      : ent ? `<span class="cal-qtd">🍱 ${ent.alunos + ent.prof}</span>` : '';
+      : ent ? `<span class="cal-qtd">🍱 ${ent.alunos + ent.prof}</span>`
+      : motivo === 'semprev' ? '<span class="cal-sem">sem previsão</span>'
+      : motivo === 'recesso' ? '<span class="cal-tag cal-tag-rec">Recesso</span>'
+      : motivo === 'falta' ? `<span class="cal-tag cal-tag-falta" title="${obsDia}">${obsDia || 'sem entrega'}</span>` : '';
     celulas.push(`<button type="button" class="${cls.join(' ')}" data-dia="${data}"><span class="cal-num">${dia}</span>${conteudo}</button>`);
   }
 
+  const ultima = sit.ultimaEntrega;
+  const avisoFim = ultima && ultima < hojeIso
+    ? `<div class="cal-aviso cal-aviso-info">🗓️ A última entrega lançada foi em <b>${fmtData(ultima)} (${NOME_DIA[dowDe(ultima)].toLowerCase()})</b>. Os dias depois disso aparecem como <b>sem previsão</b> até o arquivo do próximo período ser preenchido com as datas de entrega.</div>`
+    : ultima && ultima >= hojeIso
+      ? `<div class="cal-aviso cal-aviso-info">🗓️ Entregas lançadas até <b>${fmtData(ultima)} (${NOME_DIA[dowDe(ultima)].toLowerCase()})</b>. Depois disso: sem previsão até o próximo arquivo.</div>`
+      : '';
   const proximos = proximosFeriadosUteis(60);
   const avisos = proximos.length ? `<div class="cal-avisos">${proximos.map((f) => `
       <div class="cal-aviso${f.emDias <= 7 ? ' cal-aviso-perto' : ''}">📅 <b>${fmtData(f.data).slice(0, 5)} (${NOME_DIA[f.dow].toLowerCase()})</b> — ${f.nome}: <b>não teremos entrega</b>${f.emDias === 0 ? ' · hoje' : f.emDias === 1 ? ' · amanhã' : ` · em ${f.emDias} dias`}</div>`).join('')}</div>` : '';
 
   alvo.innerHTML = `
-    ${avisos}
+    ${avisoFim}${avisos}
     <div class="cc cal-card">
       <div class="cal-hd">
         <button type="button" class="cal-nav" data-nav="-1" aria-label="Mês anterior">◀</button>
@@ -692,9 +745,12 @@ function renderCalendario() {
         <span><i class="lg lg-ent"></i>com entrega (nº de quentinhas)</span>
         <span><i class="lg lg-prev"></i>prevista (lançada pra frente)</span>
         <span><i class="lg lg-fer"></i>feriado — sem entrega</span>
+        <span><i class="lg lg-rec"></i>recesso (sem aula entre dois períodos)</span>
+        <span><i class="lg lg-falta"></i>sem entrega no período de aula</span>
+        <span><i class="lg lg-semprev"></i>sem previsão (aguardando o arquivo)</span>
         <span><i class="lg lg-hoje"></i>hoje</span>
       </div>
-      <div id="calDetalhe" class="cal-detalhe">${detalheDia(_calDiaSel, porDia)}</div>
+      <div id="calDetalhe" class="cal-detalhe">${detalheDia(_calDiaSel, porDia, sit)}</div>
     </div>`;
 
   alvo.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
@@ -709,11 +765,12 @@ function renderCalendario() {
   }));
 }
 
-function detalheDia(data, porDia) {
+function detalheDia(data, porDia, sit) {
   if (!data) return '<span class="cal-dica">Toque num dia pra ver o detalhe.</span>';
   const dow = dowDe(data);
   const fer = feriadoEm(data);
-  const ent = porDia.get(data);
+  const bruto = porDia.get(data);
+  const ent = bruto && !bruto.vazio ? bruto : null;
   const hojeIso = new Date().toLocaleDateString('sv-SE');
   const titulo = `<b>${NOME_DIA[dow]}, ${fmtData(data)}</b>`;
   const partes = [titulo];
@@ -722,7 +779,16 @@ function detalheDia(data, porDia) {
     partes.push(`<div>${data > hojeIso ? '🗓️ Entrega prevista' : '🍱 Entrega'}: <b>${ent.alunos} aluno${ent.alunos === 1 ? '' : 's'}</b>${ent.prof ? ` + ${ent.prof} professor${ent.prof === 1 ? '' : 'es'}` : ''}${ent.lanches ? ` · ${ent.lanches} lanche${ent.lanches === 1 ? '' : 's'}` : ''} · ${fmt(ent.valor)}</div>`);
     partes.push(`<div class="cal-det-arq">${[...ent.arquivos].join(', ')}</div>`);
   } else if (!fer) {
-    partes.push(`<div>${dow === 0 || dow === 6 ? 'Fim de semana.' : 'Nenhuma entrega lançada nesse dia.'}</div>`);
+    if (dow === 0 || dow === 6) partes.push('<div>Fim de semana.</div>');
+    else {
+      const m = sit(data);
+      const obs = bruto?.obs?.size ? ` OBS da planilha: <b>${[...bruto.obs].join(' · ')}</b>` : '';
+      partes.push(`<div>${
+        m === 'semprev' ? `Sem previsão: a última entrega lançada é de ${fmtData(sit.ultimaEntrega)}. Quando o arquivo do próximo período for preenchido, os dias com entrega aparecem aqui.`
+        : m === 'recesso' ? 'Recesso / sem aula — fica entre dois períodos de entrega (mais de 10 dias sem nenhuma entrega lançada).'
+        : m === 'antes' ? 'Antes da primeira entrega lançada.'
+        : 'Dia de aula sem entrega lançada.'}${obs}</div>`);
+    }
   }
   return partes.join('');
 }
